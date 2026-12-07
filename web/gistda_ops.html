@@ -1,0 +1,2376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GISTDA Tracker: Coronal Mass Ejection &amp; Solar Storm Visualization</title>
+<style>
+:root {
+  --bg: #07090f;
+  --bg2: #0b0e17;
+  --panel: #0e1220;
+  --card: #121729;
+  --line: #1e2540;
+  --text: #d7ddee;
+  --muted: #7a86a8;
+  --accent: #ffb347;
+  --accent2: #ff6a00;
+  --blue: #4da3ff;
+  --green: #3ddc97;
+  --red: #ff5470;
+  --font: "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+  --radius: 12px;
+  --radius-sm: 8px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html {
+  scrollbar-width: thin;
+  scrollbar-color: var(--accent) var(--bg2);
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-track {
+  background: var(--bg2);
+  border-radius: 999px;
+}
+*::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, var(--accent), var(--accent2));
+  border-radius: 999px;
+  border: 2px solid var(--bg2);
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}
+*::-webkit-scrollbar-corner {
+  background: var(--bg2);
+}
+html, body { height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 13px;
+  overflow: hidden;
+}
+a { color: var(--blue); text-decoration: none; }
+.hidden { display: none !important; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+#app {
+  display: grid;
+  --left-w: 280px;
+  --right-w: 330px;
+  grid-template-columns: var(--left-w) 1fr var(--right-w);
+  grid-template-rows: 52px 1fr;
+  grid-template-areas: "head head head" "left stage right";
+  height: 100vh;
+}
+#app.left-collapsed { --left-w: 0px; }
+#app.right-collapsed { --right-w: 0px; }
+
+#topbar {
+  grid-area: head;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 18px;
+  background: #0b0e17;
+  border-bottom: 1px solid var(--line);
+  z-index: 5;
+}
+.brand { display: flex; align-items: baseline; gap: 10px; }
+.brand-home { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; }
+.brand-sun {
+  width: 18px; height: 18px; border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 12px rgba(255, 140, 0, 0.5);
+}
+.brand h1 { font-size: 15px; letter-spacing: 2px; color: var(--accent); font-weight: 700; }
+.subtitle { color: var(--muted); font-size: 11px; }
+#live-readouts { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.readout { display: flex; align-items: baseline; gap: 5px; }
+.readout .ro-label { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: 1px; }
+.readout b { font-size: 15px; min-width: 3ch; text-align: right; }
+.readout small { color: var(--muted); font-size: 10px; }
+.readout b.warn, .st-warn, .tag.st-warn { color: var(--accent); }
+.readout b.danger, .st-alert, .tag.st-alert { color: var(--red); }
+.readout b.ok, .st-ok, .tag.st-ok { color: var(--green); }
+#kp-meter i.lit.st-ok { background: var(--green); }
+#kp-meter i.lit.st-warn { background: var(--accent); }
+#kp-meter i.lit.st-alert { background: var(--red); }
+#impact-banner.st-warn { border-color: var(--accent); color: var(--accent); background: #1a1206; }
+#impact-banner.st-alert { border-color: var(--red); color: var(--red); background: #1a0a10; }
+#impact-banner.st-ok { border-color: var(--green); color: var(--green); background: #08140f; }
+#kp-meter { display: inline-flex; gap: 1.5px; align-items: center; margin: 0 2px; }
+#kp-meter i { width: 4.5px; height: 10px; border-radius: 1px; background: var(--muted); opacity: 0.16; }
+#kp-meter i.lit { opacity: 1; background: var(--accent); }
+#left-panel {
+  grid-area: left;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+#flare-card {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 0;
+}
+#flare-list { max-height: 280px; overflow: auto; padding: 0; }
+#flare-card #filter-flares { width: 100%; margin: 0 0 8px; }
+.flare-row {
+  width: 100%; text-align: left; margin-bottom: 6px; padding: 7px 8px;
+  border: 1px solid var(--line); background: var(--card);
+  border-radius: var(--radius-sm);
+}
+.flare-row .meta { color: var(--muted); font-size: 10px; margin-top: 3px; }
+.badge.X { color: #ff4d4d; border-color: #8a2020; }
+.badge.M { color: #ff9a3c; border-color: #8a4e18; }
+.badge.C { color: #f0d26a; border-color: #8a7430; }
+.badge.B, .badge.A { color: #8ea4c8; border-color: #3a4560; }
+#right-panel {
+  grid-area: right;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  overflow-x: hidden;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  min-height: 0;
+}
+#stage {
+  grid-area: stage;
+  position: relative;
+  background: #05070c;
+  min-width: 0;
+}
+#helio-canvas, #view3d {
+  position: absolute; inset: 0 0 78px 0; width: 100%;
+}
+#helio-canvas, #view3d { height: calc(100% - 78px); display: block; background: #070b12; }
+#view3d { display: none; cursor: grab; }
+#view3d.drag { cursor: grabbing; }
+#stage.view3d #helio-canvas { display: none; }
+#stage.view3d #view3d { display: block; }
+#vantage-sel { display: none; }
+#stage.view3d #vantage-sel { display: inline-block; }
+
+.panel-head { padding: 10px 12px 6px; }
+.panel-head h2 { font-size: 13px; }
+.panel-head .src { color: var(--muted); font-size: 10px; }
+.type-filter { display: flex; gap: 4px; padding: 0 12px 8px; }
+.type-filter button { flex: 1; }
+.planet-sel, #right-panel > button {
+  margin: 0 12px 6px;
+  width: calc(100% - 24px);
+}
+select, button {
+  font-family: inherit;
+  font-size: 11px;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--line);
+  padding: 6px 8px;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+select:disabled, button:disabled {
+  color: var(--muted);
+  border-color: var(--line);
+  background: var(--panel);
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+button.primary { background: #2a1a08; border-color: var(--accent); color: var(--accent); }
+button.on { border-color: var(--accent); color: var(--accent); }
+.scrolly { flex: 1; overflow: auto; padding: 0 10px 10px; }
+.cme-row {
+  width: 100%; text-align: left; margin-bottom: 6px; padding: 8px;
+  border: 1px solid var(--line); background: var(--card);
+  border-radius: var(--radius-sm);
+}
+.cme-row.sel { border-color: var(--accent); }
+.cme-row .meta { color: var(--muted); font-size: 10px; margin-top: 3px; }
+.badge { display: inline-block; font-size: 10px; padding: 1px 5px; border: 1px solid var(--line); color: var(--accent); border-radius: 999px; }
+.badge.S { color: #f0d26a; border-color: #8a7430; }
+.badge.C { color: #ff9a3c; border-color: #8a4e18; }
+.badge.O { color: #ff4d4d; border-color: #8a2020; }
+.badge.R { color: #d96cff; border-color: #6b2a88; }
+.type-filter [data-cls="S"] { color: #f0d26a; }
+.type-filter [data-cls="C"] { color: #ff9a3c; }
+.type-filter [data-cls="O"] { color: #ff4d4d; }
+.type-filter [data-cls="R"] { color: #d96cff; }
+#wave-info.S b { color: #f0d26a; }
+#wave-info.C b { color: #ff9a3c; }
+#wave-info.O b { color: #ff4d4d; }
+#wave-info.R b { color: #d96cff; }
+
+#stage-hud { position: absolute; top: 8px; left: 12px; right: 12px; z-index: 4; pointer-events: none; }
+#stage-hud > * { pointer-events: auto; }
+#hud-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+#sim-clock { color: var(--text); min-width: 0; }
+#sim-clock b { font-size: 14px; }
+#clock-tag { margin-left: 8px; font-size: 10px; letter-spacing: 1px; }
+#wave-info { margin-top: 4px; color: var(--muted); font-size: 10px; letter-spacing: 0.5px; }
+#wave-info b { color: var(--red); font-weight: 600; }
+#stage-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 0; justify-content: flex-end; }
+.tool, .vw { padding: 4px 8px; }
+.panel-toggle {
+  position: absolute; top: 42%; z-index: 6;
+  width: 15px; height: 56px; padding: 0;
+  background: #0a0d19; color: var(--muted); border: 1px solid var(--line);
+}
+#toggle-left { left: 0; border-left: none; border-radius: 0 10px 10px 0; }
+#toggle-right { right: 0; border-right: none; border-radius: 10px 0 0 10px; }
+
+#timeline-wrap {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  background: var(--bg2); border-top: 1px solid var(--line); padding: 6px 10px 8px;
+}
+#transport { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+#speed-ctl, #range-ctl { display: flex; gap: 3px; }
+#timeline { width: 100%; height: 28px; display: block; background: #0a0d16; border-radius: var(--radius-sm); }
+
+.card { background: var(--card); border: 1px solid var(--line); padding: 10px; margin-bottom: 10px; border-radius: var(--radius); }
+.card h3 { font-size: 12px; margin-bottom: 8px; display: flex; justify-content: space-between; }
+.tag { color: var(--muted); font-size: 10px; font-weight: 400; }
+.kv { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); margin: 4px 0; font-size: 11px; }
+.kv b { color: var(--text); font-weight: 600; }
+.muted { color: var(--muted); }
+.small-text { font-size: 11px; line-height: 1.45; }
+.auto-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#layers-menu {
+  position: absolute; right: 12px; top: 72px; z-index: 8;
+  width: 240px; background: #0b0f1d; border: 1px solid var(--line); padding: 8px;
+  border-radius: var(--radius);
+}
+.menu-row { display: flex; width: 100%; justify-content: space-between; margin: 3px 0; }
+#impact-banner {
+  position: absolute;
+  left: 50%;
+  bottom: 92px;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(720px, calc(100% - 32px));
+  padding: 10px 22px;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  background: #1a1206;
+  font-size: 12px;
+  letter-spacing: 0.3px;
+  border-radius: 999px;
+  pointer-events: none;
+  white-space: nowrap;
+  transform: translateX(-50%) translateY(14px) scale(0.94);
+  opacity: 0;
+  box-shadow: 0 0 0 0 rgba(255, 180, 70, 0);
+}
+#impact-banner.alarm-in {
+  animation: alarmPop 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) forwards, alarmPulse 0.9s ease-in-out 0.42s 3;
+}
+#impact-banner.alarm-out {
+  animation: alarmFade 0.75s ease-in forwards;
+}
+#impact-banner .alarm-kicker {
+  flex: 0 0 auto;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+}
+#impact-banner .alarm-msg { overflow: hidden; text-overflow: ellipsis; }
+@keyframes alarmPop {
+  from { opacity: 0; transform: translateX(-50%) translateY(22px) scale(0.9); }
+  to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+}
+@keyframes alarmPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 180, 70, 0); }
+  50% { box-shadow: 0 0 26px 4px rgba(255, 180, 70, 0.45); }
+}
+@keyframes alarmFade {
+  to { opacity: 0; transform: translateX(-50%) translateY(-10px) scale(0.98); }
+}
+#cme-tip {
+  position: absolute;
+  z-index: 14;
+  min-width: 228px;
+  max-width: min(320px, calc(100% - 24px));
+  padding: 10px 14px;
+  background: #f3efe6;
+  color: #161a22;
+  border: 1px solid #c9a24a;
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  font-size: 12px;
+  line-height: 1.45;
+  letter-spacing: 0.1px;
+}
+#cme-tip .tip-title { font-weight: 700; color: #111318; }
+#cme-tip .tip-meta { color: #2a3140; margin-top: 2px; }
+#cme-tip .tip-verdict { color: #3a4254; margin-top: 2px; }
+#helio-canvas.hot, #view3d.hot { cursor: pointer; }
+@media (max-width: 1100px) {
+  #app { grid-template-columns: 1fr; grid-template-rows: 52px auto 1fr auto; grid-template-areas: "head" "left" "stage" "right"; height: auto; overflow: auto; }
+  body { overflow: auto; }
+  #helio-canvas, #view3d { position: relative; height: 420px; inset: auto; }
+  #timeline-wrap { position: relative; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div class="brand">
+      <a class="brand-home" href="/" title="GISTDA home">
+        <span class="brand-sun"></span>
+        <h1>GISTDA&nbsp;TRACKER<span class="vh">, live coronal mass ejection tracker</span></h1>
+      </a>
+      <span class="subtitle"></span>
+    </div>
+    <div id="live-readouts">
+      <div class="readout"><span class="ro-label">Sunspots</span><b id="v-ssn">—</b></div>
+      <div class="readout"><span class="ro-label">F10.7</span><b id="v-f107">—</b><small>sfu</small></div>
+      <div class="readout"><span class="ro-label">Solar wind</span><b id="v-wind">—</b><small>km/s</small></div>
+      <div class="readout"><span class="ro-label">Density</span><b id="v-den">—</b><small>p/cm³</small></div>
+      <div class="readout"><span class="ro-label">Bz</span><b id="v-bz">—</b><small>nT</small></div>
+      <div class="readout"><span class="ro-label">Kp</span><b id="v-kp">—</b><span id="kp-meter"></span></div>
+      <div class="readout"><span class="ro-label">Data</span><b id="data-status">loading…</b></div>
+    </div>
+  </header>
+
+  <aside id="left-panel">
+    <section class="card" id="impact-card">
+      <h3>Selected CME <span class="tag" id="sel-tag">Solo</span></h3>
+      <div id="impact-body" class="muted small-text">Select a CME from the catalog or click a wedge in the map.</div>
+    </section>
+    <section class="card">
+      <h3>L1 nowcast <span class="tag" id="l1-tag">…</span></h3>
+      <div id="l1-body" class="small-text muted">Reading L1…</div>
+    </section>
+    <section class="card" id="flare-card">
+      <h3>Recent Flares <span class="tag">GOES X-ray · 7 days</span></h3>
+      <button id="filter-flares" disabled title="Not implemented yet">showing all flares</button>
+      <div id="flare-list" class="scrolly small"><div class="muted small-text">Fetching flares…</div></div>
+    </section>
+  </aside>
+
+  <main id="stage">
+    <canvas id="helio-canvas" aria-label="Heliocentric map"></canvas>
+    <canvas id="view3d" aria-label="3D heliocentric view"></canvas>
+    <button id="toggle-left" class="panel-toggle" type="button">‹</button>
+    <button id="toggle-right" class="panel-toggle" type="button">›</button>
+    <div id="stage-hud">
+      <div id="hud-top">
+        <div id="sim-clock"><b id="clock-text">—</b><span id="clock-tag" class="st-ok">LIVE</span></div>
+        <div id="stage-tools">
+          <button class="tool" id="btn-tz" disabled title="Not implemented yet">UT</button>
+          <button class="tool" id="btn-layers">Layers</button>
+          <button class="vw on" data-view="map">Top-down</button>
+          <button class="vw" data-view="3d">3D</button>
+          <select id="vantage-sel" class="tool" title="3D camera">
+            <option value="free">Free orbit</option>
+            <option value="earth">From Earth</option>
+          </select>
+          <button class="tool" id="btn-reset-cam">Reset camera</button>
+        </div>
+      </div>
+      <div id="wave-info" class="hidden"><span id="wave-cls">—</span> &middot; v&asymp;<b id="wave-vel">—</b> km/s &middot; T+<b id="wave-dt">—</b>h</div>
+    </div>
+    <div id="impact-banner" class="hidden" role="alert" aria-live="assertive"></div>
+    <div id="cme-tip" class="hidden" role="tooltip">
+      <div class="tip-title" id="cme-tip-title"></div>
+      <div class="tip-meta" id="cme-tip-meta"></div>
+      <div class="tip-verdict" id="cme-tip-verdict"></div>
+    </div>
+    <div id="layers-menu" class="hidden">
+      <button class="preset-btn on" type="button" disabled title="Not implemented yet">Monitoring</button>
+      <button class="preset-btn" type="button" disabled title="Not implemented yet">Clean</button>
+      <button class="menu-row on" type="button" disabled title="Not implemented yet">Labels</button>
+      <button class="menu-row" type="button" disabled title="Not implemented yet">Spacecraft</button>
+      <p class="muted small-text" style="margin-top:8px">Map overlays. Top-down and 3D share the same catalog and wave clock.</p>
+    </div>
+    <div id="timeline-wrap">
+      <div id="transport">
+        <button id="btn-play">Play</button>
+        <button id="btn-now" class="on">LIVE</button>
+        <div id="speed-ctl">
+          <button class="spd" disabled title="Not implemented yet">1h/s</button>
+          <button class="spd on" disabled title="Not implemented yet">6h/s</button>
+          <button class="spd" disabled title="Not implemented yet">1d/s</button>
+        </div>
+        <button id="btn-isolate" disabled title="Not implemented yet">Isolate</button>
+        <div id="range-ctl">
+          <button class="rng on" disabled title="Not implemented yet">30d</button>
+          <button class="rng" disabled title="Not implemented yet">60d</button>
+          <button class="rng" disabled title="Not implemented yet">90d</button>
+        </div>
+      </div>
+      <canvas id="timeline"></canvas>
+    </div>
+  </main>
+
+  <aside id="right-panel">
+    <div class="panel-head">
+      <h2>CME Catalog <span id="cme-count"></span></h2>
+      <span class="src">Incoming frames</span>
+    </div>
+    <div class="type-filter" id="speed-filter">
+      <button data-cls="S" disabled title="Not implemented yet">S</button>
+      <button data-cls="C" class="on" disabled title="Not implemented yet">C</button>
+      <button data-cls="O" class="on" disabled title="Not implemented yet">O</button>
+      <button data-cls="R" class="on" disabled title="Not implemented yet">R</button>
+    </div>
+    <select id="target-planet" class="planet-sel" disabled title="Not implemented yet">
+      <option>Directed at: Earth</option>
+      <option>Directed at: Mercury</option>
+      <option>Directed at: Venus</option>
+      <option>Directed at: Mars</option>
+    </select>
+    <button id="filter-earth" class="on" disabled title="Not implemented yet">Earth-directed only</button>
+    <button id="filter-undetermined" disabled title="Not implemented yet">Hide undetermined direction</button>
+    <div id="cme-list" class="scrolly"><div class="muted small-text">Fetching CMEs…</div></div>
+    <section class="card" style="margin: 8px 10px 10px;">
+      <h3>Solar flare forecast <span class="tag" id="forecast-tag">daily</span></h3>
+      <div id="forecast-body" class="small-text muted">Updating…</div>
+    </section>
+    <section class="card" style="margin: 0 10px 10px;">
+      <h3>About</h3>
+      <p class="muted small-text">
+        <b style="color:var(--text)">GISTDA Tracker</b> keeps the live-ops chrome of a Sun–Earth storm watch.
+        Solar flare forecast updates this page in the background.
+      </p>
+    </section>
+  </aside>
+</div>
+<script>
+const state = {
+  view: "map",
+  item: null,
+  queue: [],
+  catalog: [],
+  listSig: "",
+  space: null,
+  earthOnly: true,
+  picks2d: [],
+  picks3d: [],
+  alarmKey: "",
+  alarmTimer: 0,
+  alarmHideTimer: 0,
+  earthHitAlarm: false,
+};
+
+function $(id) { return document.getElementById(id); }
+
+function firstVal(...vals) {
+  for (const v of vals) {
+    if (v !== undefined && v !== null && v !== "") return v;
+  }
+  return null;
+}
+
+function repairTimestamp(ts) {
+  if (!ts) return ts;
+  const m = String(ts).trim().match(/^(\d{4}-\d{2}-\d{2})[ T](\d{1,2}):(\d{2,3}):(\d{2})/);
+  if (m && m[3].length === 3) return `${m[1]} ${m[2].padStart(2, "0")}:${m[3].slice(0, 2)}:${m[4]}`;
+  return String(ts).replace("T", " ");
+}
+
+function normalizeCatalogItem(raw) {
+  if (!raw || typeof raw !== "object") return raw;
+  const rel = String(firstVal(raw.rel, raw.image_path) || "").replace(/\\/g, "/");
+  const hazard = firstVal(raw.gcs_hazard_level, raw.earth_hazard_level);
+  let directed = raw.gcs_earth_directed;
+  if (directed == null) {
+    const hz = String(hazard || "").toUpperCase();
+    directed = /HIGH|SEVERE|DIRECT|GLANC|MODERATE|WATCH/.test(hz);
+  }
+  return Object.assign({}, raw, {
+    gcs_lon: firstVal(raw.gcs_lon, raw.gcs_lon_deg),
+    gcs_lat: firstVal(raw.gcs_lat, raw.gcs_lat_deg),
+    gcs_height: firstVal(raw.gcs_height, raw.gcs_height_rs),
+    gcs_half_angle: firstVal(raw.gcs_half_angle, raw.gcs_half_angle_deg),
+    timestamp_str: repairTimestamp(firstVal(raw.timestamp_str, raw.observation_time_utc, raw.target_time_utc)),
+    gcs_hazard_level: hazard,
+    gcs_3d_velocity: firstVal(raw.gcs_3d_velocity, raw.velocity_2d, raw.velocity_kms),
+    velocity_2d: firstVal(raw.velocity_2d, raw.velocity_kms),
+    angular_width: firstVal(raw.angular_width, raw.angular_width_deg),
+    gcs_earth_directed: !!directed,
+    rel,
+    filename: raw.filename || (rel ? rel.split("/").pop() : raw.filename),
+  });
+}
+
+function eventKey(item) {
+  if (!item) return "";
+  if (item.event_id) return `e:${item.event_id}`;
+  if (item.rel) return `r:${item.rel}`;
+  return `f:${item.filename || item.timestamp_str || ""}`;
+}
+
+function latestPerEvent(items) {
+  const map = new Map();
+  (items || []).forEach((it) => {
+    const k = eventKey(it);
+    const prev = map.get(k);
+    const score = Number(it.frame_index || it.gcs_height || 0);
+    const prevScore = prev ? Number(prev.frame_index || prev.gcs_height || 0) : -1;
+    if (!prev || score >= prevScore) map.set(k, it);
+  });
+  return Array.from(map.values());
+}
+
+function speedClassFromV(vKms) {
+  const v = Number(vKms) || 0;
+  if (v >= 2000) return "R";
+  if (v >= 1000) return "O";
+  if (v >= 500) return "C";
+  return "S";
+}
+
+function speedClass(item) {
+  return speedClassFromV(item.gcs_3d_velocity || item.velocity_2d || 0);
+}
+
+const WAVE_TIER = {
+  S: { h: 46, s: 86, l: 62, hex: "#f0d26a", name: "Slow" },
+  C: { h: 28, s: 100, l: 58, hex: "#ff9a3c", name: "Common" },
+  O: { h: 0, s: 100, l: 62, hex: "#ff4d4d", name: "Occasional" },
+  R: { h: 286, s: 100, l: 70, hex: "#d96cff", name: "Rare" },
+};
+
+function speedHsl(vKms) {
+  return WAVE_TIER[speedClassFromV(vKms)];
+}
+
+function drawStrengthLegend(ctx, w, h) {
+  const keys = ["S", "C", "O", "R"];
+  const x0 = w - 168;
+  const y0 = h - 28;
+  ctx.font = "10px monospace";
+  ctx.fillStyle = "rgba(10,14,24,0.55)";
+  ctx.fillRect(x0 - 8, y0 - 12, 168, 22);
+  keys.forEach((k, i) => {
+    const t = WAVE_TIER[k];
+    const x = x0 + i * 40;
+    ctx.fillStyle = t.hex;
+    ctx.beginPath();
+    ctx.arc(x, y0, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillText(k, x + 7, y0 + 3);
+  });
+}
+
+function toneClass(level) {
+  return level >= 2 ? "st-alert" : level === 1 ? "st-warn" : "st-ok";
+}
+
+function setTone(el, level) {
+  if (!el) return;
+  el.classList.remove("st-ok", "st-warn", "st-alert", "ok", "warn", "danger");
+  el.classList.add(toneClass(level));
+}
+
+function windLevel(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 0;
+  if (n >= 700) return 2;
+  if (n >= 500) return 1;
+  return 0;
+}
+
+function denLevel(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 0;
+  if (n >= 20) return 2;
+  if (n >= 10) return 1;
+  return 0;
+}
+
+function bzLevel(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 0;
+  if (n <= -5) return 2;
+  if (n < 0) return 1;
+  return 0;
+}
+
+function kpLevel(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 0;
+  if (n >= 6) return 2;
+  if (n >= 4) return 1;
+  return 0;
+}
+
+function f107Level(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 0;
+  if (n >= 180) return 2;
+  if (n >= 120) return 1;
+  return 0;
+}
+
+function ssnLevel(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 0;
+  if (n >= 120) return 2;
+  if (n >= 50) return 1;
+  return 0;
+}
+
+function hazardLevel(h) {
+  const s = String(h || "").toUpperCase();
+  if (/HIGH|SEVERE|EXTREME|G[345]/.test(s)) return 2;
+  if (/MED|MOD|WATCH|G[12]|ELEV/.test(s)) return 1;
+  return 0;
+}
+
+function showImpactAlarm(text, level, key) {
+  const ban = $("impact-banner");
+  if (!ban || !text) return;
+  if (key && state.alarmKey === key) return;
+  state.alarmKey = key || text;
+  if (state.alarmTimer) clearTimeout(state.alarmTimer);
+  if (state.alarmHideTimer) clearTimeout(state.alarmHideTimer);
+  ban.innerHTML = '<span class="alarm-kicker">ALERT</span><span class="alarm-msg"></span>';
+  ban.querySelector(".alarm-msg").textContent = text;
+  setTone(ban, level);
+  ban.classList.remove("hidden", "alarm-out");
+  ban.classList.remove("alarm-in");
+  void ban.offsetWidth;
+  ban.classList.add("alarm-in");
+  state.alarmTimer = setTimeout(() => {
+    ban.classList.remove("alarm-in");
+    ban.classList.add("alarm-out");
+    state.alarmHideTimer = setTimeout(() => {
+      ban.classList.add("hidden");
+      ban.classList.remove("alarm-out");
+    }, 750);
+  }, 4200);
+}
+
+function pulseEarthHit(hit) {
+  if (hit) {
+    if (state.earthHitAlarm) return;
+    state.earthHitAlarm = true;
+    showImpactAlarm("Inbound shock at Earth", 2, "earth-hit");
+    return;
+  }
+  if (state.earthHitAlarm && state.alarmKey === "earth-hit") state.alarmKey = "";
+  state.earthHitAlarm = false;
+}
+
+function outlookLevel(o) {
+  const s = String(o || "").toLowerCase();
+  if (s === "high" || s === "severe") return 2;
+  if (s === "watch") return 1;
+  return 0;
+}
+
+function setStatus(text, cls) {
+  const el = $("data-status");
+  el.textContent = text;
+  const mapped = cls === "danger" || text === "error" ? 2 : (cls === "warn" || text === "updating" ? 1 : 0);
+  setTone(el, mapped);
+}
+
+function fillKpMeter(kp) {
+  const box = $("kp-meter");
+  box.innerHTML = "";
+  const n = Math.max(0, Math.min(9, Math.round(Number(kp) || 0)));
+  const bar = toneClass(kpLevel(kp));
+  for (let i = 0; i < 9; i++) {
+    const d = document.createElement("i");
+    if (i < n) d.className = "lit " + bar;
+    box.appendChild(d);
+  }
+}
+
+function applySpace(sw) {
+  state.space = sw;
+  if (!sw) return;
+  const ssn = sw.sun?.sunspotNumber;
+  const f107 = sw.sun?.f107;
+  const wind = sw.wind?.speed;
+  const den = sw.wind?.density;
+  const bz = sw.wind?.bz;
+  const kp = sw.kp?.value;
+  $("v-ssn").textContent = ssn ?? "—";
+  $("v-f107").textContent = f107 ?? "—";
+  $("v-wind").textContent = wind != null ? Math.round(wind) : "—";
+  $("v-den").textContent = den ?? "—";
+  $("v-bz").textContent = bz ?? "—";
+  $("v-kp").textContent = kp ?? "—";
+  setTone($("v-ssn"), ssnLevel(ssn));
+  setTone($("v-f107"), f107Level(f107));
+  setTone($("v-wind"), windLevel(wind));
+  setTone($("v-den"), denLevel(den));
+  setTone($("v-bz"), bzLevel(bz));
+  setTone($("v-kp"), kpLevel(kp));
+  fillKpMeter(kp);
+  const l1 = sw.stale ? 1 : Math.max(windLevel(wind), denLevel(den), bzLevel(bz), kpLevel(kp));
+  $("l1-tag").textContent = sw.stale ? "stale" : "live";
+  setTone($("l1-tag"), sw.stale ? 1 : 0);
+  $("l1-body").innerHTML = sw.wind
+    ? `<span class="${toneClass(windLevel(wind))}">${Math.round(wind)} km/s</span> · ` +
+      `<span class="${toneClass(bzLevel(bz))}">Bz ${bz} nT</span> · ` +
+      `<span class="${toneClass(denLevel(den))}">density ${den} p/cm3</span>`
+    : "No L1 packet.";
+  drawEarth(state.item);
+}
+
+function kv(k, v, level) {
+  const cls = level == null ? "" : ` class="${toneClass(level)}"`;
+  return `<div class="kv"><span>${k}</span><b${cls}>${v ?? "—"}</b></div>`;
+}
+
+function renderSelected(item) {
+  state.item = item;
+  if (!item) {
+    $("impact-body").textContent = "Select a CME from the catalog or click a wedge in the map.";
+    return;
+  }
+  $("sel-tag").textContent = item.gcs_earth_directed ? "Earth-directed" : "Fit";
+  setTone($("sel-tag"), item.gcs_earth_directed ? 2 : 0);
+  const hzLv = Math.max(hazardLevel(item.gcs_hazard_level), item.gcs_earth_directed ? 1 : 0);
+  $("impact-body").innerHTML = [
+    kv("Time", item.timestamp_str),
+    kv("Direction", `${item.gcs_lon ?? "—"} / ${item.gcs_lat ?? "—"}`),
+    kv("Width", item.angular_width != null ? `${item.angular_width}°` : "—"),
+    kv("Hazard", item.gcs_hazard_level, hzLv),
+  ].join("");
+  $("clock-text").textContent = item.timestamp_str || "—";
+  const hz = item.gcs_hazard_level;
+  if (item.gcs_earth_directed) {
+    showImpactAlarm(
+      `Inbound · ${hz || "watch"} · sep ${item.gcs_earth_separation_deg ?? "—"}°`,
+      hzLv >= 2 ? 2 : 1,
+      `sel:${item.rel || item.filename || item.timestamp_str || "cme"}`
+    );
+  }
+  applyView();
+  drawEarth(item);
+  drawTimeline();
+}
+
+const CAM0 = { eye: { x: 1.55, y: 1.28, z: 0.92 }, up: { x: 0, y: 0, z: 1 } };
+const cam3 = {
+  eye: { ...CAM0.eye },
+  up: { ...CAM0.up },
+  vantage: "free",
+};
+let loop3 = 0;
+
+function vadd(a, b) { return { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }; }
+function vsub(a, b) { return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }; }
+function vscale(a, s) { return { x: a.x * s, y: a.y * s, z: a.z * s }; }
+function vdot(a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+function vlen(a) { return Math.hypot(a.x, a.y, a.z); }
+function vnorm(a) { const L = vlen(a) || 1; return { x: a.x / L, y: a.y / L, z: a.z / L }; }
+function vcross(a, b) {
+  return { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x };
+}
+function vrot(v, axis, ang) {
+  const k = vnorm(axis);
+  const c = Math.cos(ang);
+  const s = Math.sin(ang);
+  const d = vdot(k, v);
+  const cr = vcross(k, v);
+  return {
+    x: v.x * c + cr.x * s + k.x * d * (1 - c),
+    y: v.y * c + cr.y * s + k.y * d * (1 - c),
+    z: v.z * c + cr.z * s + k.z * d * (1 - c),
+  };
+}
+function resetCamera() {
+  cam3.eye = { ...CAM0.eye };
+  cam3.up = { ...CAM0.up };
+  cam3.vantage = "free";
+  const sel = $("vantage-sel");
+  if (sel) sel.value = "free";
+}
+
+function deg(v) { return (Number(v) || 0) * Math.PI / 180; }
+
+// ============================================================
+// DBM (Drag-Based Model) + ElEvo shock-front geometry.
+// Ported from "CME arrival 2569.ipynb" (GCS -> DBM+ElEvo propagation).
+// Shared by the top-down map and the 3D spherical-cap front, so both
+// views expand the same leading edge through the solar wind.
+// ============================================================
+const AU_KM = 149597870.7;
+const R_SUN_KM = 696340.0;
+const RSUN_PER_AU = AU_KM / R_SUN_KM;
+const DBM_W_SW_KMS = 650.0;   // same fitted values as cme_arrival.py (W_KMS, GAMMA; reports/arrival_eval.json)
+const DBM_GAMMA = 0.7e-7;     // km^-1
+const SIM_HOURS_PER_SEC = 2;
+const SIM_HORIZON_HOURS = 96;
+
+function elevoParams(Rkm, lamDeg, f) {
+  const lam = deg(lamDeg);
+  const theta = Math.atan((f * f) * Math.tan(lam));
+  const omega = (f * f - 1.0) * Math.cos(theta) ** 2 + 1.0;
+  const b = (Rkm * omega * Math.sin(lam)) / (Math.cos(lam - theta) + omega * Math.sin(lam));
+  const a = b / f;
+  const c = Rkm - b;
+  return { a, b, c };
+}
+
+// Local frame: the CME nose (front apex) sits on the +x axis at distance
+// Rkm from the Sun. Returns only the front-facing lobe within +/-lamDeg.
+// Ray-cast from the Sun (local origin) at each angle in [-lamDeg, lamDeg]
+// and keep the far intersection with the ElEvo ellipse. This gives exactly
+// one radius per angle by construction, so the resulting arc can never
+// fold back on itself (a naive psi-parametrized ellipse walk can retain
+// both the near and far side of the ellipse within the same narrow angle
+// range for some half-angle/aspect-ratio combos, producing a
+// self-intersecting "bowtie" once screen-space compression is applied).
+function elevoFrontLocalAU(Rkm, lamDeg, f, npts) {
+  npts = npts || 96;
+  if (!(Rkm > 0)) return [];
+  const { a, b, c } = elevoParams(Rkm, lamDeg, f);
+  const pts = [];
+  for (let i = 0; i < npts; i++) {
+    const thetaDeg = -lamDeg + (i / (npts - 1)) * 2 * lamDeg;
+    const th = deg(thetaDeg);
+    const cosT = Math.cos(th), sinT = Math.sin(th);
+    const A = (cosT * cosT) / (b * b) + (sinT * sinT) / (a * a);
+    const B = -2 * c * cosT / (b * b);
+    const C = (c * c) / (b * b) - 1;
+    const disc = B * B - 4 * A * C;
+    if (disc < 0) continue;
+    const sq = Math.sqrt(disc);
+    const r = Math.max((-B + sq) / (2 * A), (-B - sq) / (2 * A));
+    if (!(r > 0)) continue;
+    pts.push({ x: (r * cosT) / AU_KM, y: (r * sinT) / AU_KM });
+  }
+  return pts;
+}
+
+function dbmApexKm(dtSec, r0Km, v0Kms) {
+  const dv0 = v0Kms - DBM_W_SW_KMS;
+  const sgn = dv0 !== 0 ? Math.sign(dv0) : 1.0;
+  const dv = Math.abs(dv0);
+  return r0Km + DBM_W_SW_KMS * dtSec + (sgn / DBM_GAMMA) * Math.log(1 + DBM_GAMMA * dv * dtSec);
+}
+
+function dbmVelKms(dtSec, v0Kms) {
+  const dv0 = v0Kms - DBM_W_SW_KMS;
+  const sgn = dv0 !== 0 ? Math.sign(dv0) : 1.0;
+  const dv = Math.abs(dv0);
+  return DBM_W_SW_KMS + sgn * dv / (1 + DBM_GAMMA * dv * dtSec);
+}
+
+function angDiff180(a, b) {
+  return ((a - b + 180) % 360 + 360) % 360 - 180;
+}
+
+const MON_UTC = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function fmtCmeTipTime(item) {
+  const d = parseUtc(item.timestamp_str);
+  if (!d) return item.timestamp_str ? `CME ${item.timestamp_str}` : "CME";
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mm = String(d.getUTCMinutes()).padStart(2, "0");
+  return `CME ${d.getUTCDate()} ${MON_UTC[d.getUTCMonth()]} ${d.getUTCFullYear()} ${hh}:${mm} UT`;
+}
+
+function hgCoord(lon, lat) {
+  if (lon == null && lat == null) return "—";
+  const la = Number(lat) || 0;
+  const lo = Number(lon) || 0;
+  return `${la >= 0 ? "N" : "S"}${Math.round(Math.abs(la))}${lo >= 0 ? "W" : "E"}${Math.round(Math.abs(lo))}`;
+}
+
+function tipHalfAngle(item) {
+  const ha = Number(item.gcs_half_angle);
+  if (ha > 0) return Math.round(ha);
+  const aw = Number(item.angular_width);
+  if (aw > 0) return Math.round(aw * 0.5);
+  return null;
+}
+
+function tipSpeedKms(pick) {
+  const live = Number(pick && pick.vKms);
+  if (live > 0) return Math.round(live);
+  const item = pick && pick.item;
+  const fallback = Number(item && (item.gcs_3d_velocity || item.velocity_2d));
+  return fallback > 0 ? Math.round(fallback) : null;
+}
+
+function tipVerdict(item) {
+  const hz = String(item.gcs_hazard_level || "");
+  if (/glanc/i.test(hz)) return "Glancing blow";
+  if (item.gcs_earth_directed || coneCoversEarth(item)) return "Hits Earth";
+  return "Misses Earth";
+}
+
+function hideCmeTip() {
+  const tip = $("cme-tip");
+  if (tip) tip.classList.add("hidden");
+  $("helio-canvas")?.classList.remove("hot");
+  $("view3d")?.classList.remove("hot");
+}
+
+function showCmeTip(pick, clientX, clientY) {
+  const tip = $("cme-tip");
+  const stage = $("stage");
+  if (!tip || !stage || !pick || !pick.item) { hideCmeTip(); return; }
+  const item = pick.item;
+  const ha = tipHalfAngle(item);
+  const v = tipSpeedKms(pick);
+  $("cme-tip-title").textContent = fmtCmeTipTime(item);
+  $("cme-tip-meta").textContent =
+    `${v != null ? v + " km/s" : "— km/s"} · ${hgCoord(item.gcs_lon, item.gcs_lat)} · ±${ha != null ? ha : "—"}°`;
+  $("cme-tip-verdict").textContent = tipVerdict(item) +
+    (item.arrival_utc ? ` · arrival ${item.arrival_utc} UT (${item.arrival_earliest_utc} to ${item.arrival_latest_utc})` : "");
+  tip.classList.remove("hidden");
+  const sr = stage.getBoundingClientRect();
+  const tw = tip.offsetWidth || 240;
+  const th = tip.offsetHeight || 70;
+  let x = clientX - sr.left + 16;
+  let y = clientY - sr.top - th - 10;
+  x = Math.min(sr.width - tw - 8, Math.max(8, x));
+  y = Math.min(sr.height - th - 86, Math.max(8, y));
+  tip.style.left = `${x}px`;
+  tip.style.top = `${y}px`;
+}
+
+function pointInWedge(x, y, cx, cy, pts) {
+  if (!pts || pts.length < 2) return false;
+  const poly = [{ x: cx, y: cy }].concat(pts);
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x, yi = poly[i].y, xj = poly[j].x, yj = poly[j].y;
+    const hit = ((yi > y) !== (yj > y)) && (x < ((xj - xi) * (y - yi)) / ((yj - yi) || 1e-9) + xi);
+    if (hit) inside = !inside;
+  }
+  return inside;
+}
+
+function canvasLocal(canvas, ev) {
+  const r = canvas.getBoundingClientRect();
+  const sx = (ev.clientX - r.left) * ((canvas.width || r.width) / r.width);
+  const sy = (ev.clientY - r.top) * ((canvas.height || r.height) / r.height);
+  return { sx, sy };
+}
+
+function findWaveAt(list, x, y, maxD) {
+  let best = null;
+  let bestD = Infinity;
+  (list || []).forEach((p) => {
+    if (p.pts && p.cx != null && pointInWedge(x, y, p.cx, p.cy, p.pts)) {
+      const d = Math.hypot(p.x - x, p.y - y);
+      if (d < bestD) { bestD = d; best = p; }
+    }
+  });
+  if (best) return best;
+  (list || []).forEach((p) => {
+    const d = Math.hypot(p.x - x, p.y - y);
+    if (d < maxD && d < bestD) { bestD = d; best = p; }
+  });
+  return best;
+}
+
+function parseUtc(tsStr) {
+  if (!tsStr) return null;
+  const d = new Date(tsStr.replace(" ", "T") + "Z");
+  return isNaN(d.getTime()) ? null : d;
+}
+
+// Fit an initial apex speed (v0) for the item's event by linear-regressing
+// height vs. time across catalog frames that share its direction and fall
+// within a 12h window (mirrors gcs_automation.py's calculate_3d_velocity
+// event-grouping). Returns null when too few points exist to fit.
+function fitEventPropagation(item) {
+  if (item.gcs_lon == null || item.gcs_height == null) return null;
+  const t0Item = parseUtc(item.timestamp_str);
+  if (!t0Item) return null;
+
+  const siblings = state.catalog.filter((c) => {
+    if (c.gcs_lon == null || c.gcs_height == null) return false;
+    if (Math.abs(angDiff180(Number(c.gcs_lon), Number(item.gcs_lon))) > 20) return false;
+    const t = parseUtc(c.timestamp_str);
+    if (!t) return false;
+    return Math.abs(t - t0Item) <= 12 * 3600 * 1000;
+  });
+  if (siblings.length < 2) return null;
+
+  const pts = siblings
+    .map((c) => ({ tSec: (parseUtc(c.timestamp_str) - t0Item) / 1000, rKm: Number(c.gcs_height) * R_SUN_KM }))
+    .sort((p, q) => p.tSec - q.tSec);
+
+  const n = pts.length;
+  const sumT = pts.reduce((s, p) => s + p.tSec, 0);
+  const sumR = pts.reduce((s, p) => s + p.rKm, 0);
+  const sumTT = pts.reduce((s, p) => s + p.tSec * p.tSec, 0);
+  const sumTR = pts.reduce((s, p) => s + p.tSec * p.rKm, 0);
+  const denom = n * sumTT - sumT * sumT;
+  if (Math.abs(denom) < 1e-6) return null;
+  const v0Kms = (n * sumTR - sumT * sumR) / denom;
+  if (!(v0Kms > 50)) return null;
+
+  const last = pts[pts.length - 1];
+  return { r0Km: last.rKm, v0Kms };
+}
+
+function defaultFit(item) {
+  const h = Number(item.gcs_height);
+  if (!(h > 0)) return null;
+  return { r0Km: h * R_SUN_KM, v0Kms: 800 };
+}
+
+function propagationFit(item) {
+  return fitEventPropagation(item) || defaultFit(item);
+}
+
+function coneCoversEarth(item) {
+  const lon = deg(item.gcs_lon);
+  const lat = deg(item.gcs_lat);
+  const ha = deg(item.gcs_half_angle || 0);
+  const cosOff = Math.cos(lat) * Math.cos(lon);
+  const off = Math.acos(Math.max(-1, Math.min(1, cosOff)));
+  return off <= ha + deg(8);
+}
+
+function frontReachedEarth(Rkm) {
+  return Rkm >= AU_KM * 0.98;
+}
+
+function vizLenFromAU(rAU) {
+  return vizR(rAU);
+}
+
+
+function hash32(str) {
+  let h = 2166136261;
+  const s = String(str || "");
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+const waveParticles = new Map();
+
+function particlesForWave(id) {
+  let ps = waveParticles.get(id);
+  if (ps) return ps;
+  let a = hash32(id) ^ 0x3d;
+  const rnd = () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  ps = Array.from({ length: 70 }, () => ({
+    f: 0.35 + rnd() * 0.65,
+    s: Math.sqrt(rnd()) * 0.92,
+    k: rnd() * Math.PI * 2,
+    sz: 0.6 + rnd() * 1.6,
+    ph: rnd() * Math.PI * 2,
+    sp: 0.5 + rnd(),
+  }));
+  waveParticles.set(id, ps);
+  return ps;
+}
+
+function axisBasis(ax) {
+  const ref = Math.abs(ax.z) < 0.9 ? { x: 0, y: 0, z: 1 } : { x: 0, y: 1, z: 0 };
+  const e1 = vnorm(vcross(ax, ref));
+  const e2 = vcross(ax, e1);
+  return { e1, e2 };
+}
+
+function capPoint(ax, e1, e2, r, polar, az) {
+  const ca = Math.cos(polar), sa = Math.sin(polar);
+  const ck = Math.cos(az), sk = Math.sin(az);
+  return {
+    x: r * (ax.x * ca + (e1.x * ck + e2.x * sk) * sa),
+    y: r * (ax.y * ca + (e1.y * ck + e2.y * sk) * sa),
+    z: r * (ax.z * ca + (e1.z * ck + e2.z * sk) * sa),
+  };
+}
+
+const waveClock = { playing: true, t0: performance.now() };
+
+function currentSimSec() {
+  const elapsed = (performance.now() - waveClock.t0) / 1000;
+  const sim = elapsed * SIM_HOURS_PER_SEC * 3600;
+  return sim % (SIM_HORIZON_HOURS * 3600);
+}
+
+function earthIsHit(simSec) {
+  return waveSnapshots(simSec).some((s) => coneCoversEarth(s.item) && frontReachedEarth(s.Rkm));
+}
+
+function eventsForWave() {
+  const item = state.item;
+  if (!item || item.gcs_lon == null) return [];
+  return [item];
+}
+
+function waveSnapshots(simSec) {
+  const t = simSec == null ? currentSimSec() : simSec;
+  return eventsForWave().map((item) => {
+    const fit = propagationFit(item);
+    if (!fit) return null;
+    const Rkm = dbmApexKm(t, fit.r0Km, fit.v0Kms);
+    return {
+      item,
+      fit,
+      t,
+      Rkm,
+      rAU: Rkm / AU_KM,
+      vKms: dbmVelKms(t, fit.v0Kms),
+      lon: Number(item.gcs_lon),
+      lat: Number(item.gcs_lat) || 0,
+      ha: Number(item.gcs_half_angle) || 32,
+      selected: !!(state.item && (state.item.rel === item.rel || state.item.filename === item.filename)),
+    };
+  }).filter(Boolean);
+}
+
+function syncWaveHud(snaps, simSec) {
+  const box = $("wave-info");
+  if (!box) return;
+  const primary = snaps.find((s) => s.selected) || snaps[0];
+  if (!primary) {
+    box.classList.add("hidden");
+    return;
+  }
+  const cls = speedClassFromV(primary.vKms);
+  const tier = WAVE_TIER[cls];
+  box.classList.remove("hidden");
+  box.classList.remove("S", "C", "O", "R");
+  box.classList.add(cls);
+  $("wave-cls").textContent = `${cls} ${tier.name}`;
+  $("wave-vel").textContent = primary.vKms.toFixed(0);
+  $("wave-dt").textContent = ((simSec == null ? primary.t : simSec) / 3600).toFixed(1);
+}
+
+function eclipticHalfDeg(latDeg, haDeg) {
+  const lat = Math.abs(Number(latDeg) || 0);
+  const ha = Math.max(12, Number(haDeg) || 32);
+  if (lat >= ha) return Math.max(12, ha * 0.55);
+  const c = Math.cos(deg(ha)) / Math.cos(deg(Math.min(lat, ha - 0.5)));
+  if (c >= 1) return Math.max(12, ha * 0.55);
+  if (c <= 0) return Math.max(12, ha);
+  return Math.max(12, Math.acos(Math.max(-1, Math.min(1, c))) * 180 / Math.PI);
+}
+
+function helioXY(cx, cy, auPx, lonDeg, rAU) {
+  const r = vizR(rAU) * auPx;
+  const a = deg(lonDeg);
+  return { x: cx + Math.cos(a) * r, y: cy - Math.sin(a) * r, r };
+}
+
+function wedgeScreenPoints(cx, cy, auPx, lonDeg, latDeg, haDeg, rAU) {
+  const half = eclipticHalfDeg(latDeg, haDeg);
+  if (!(vizR(rAU) * auPx > 2)) return [];
+  const pts = [];
+  const n = 56;
+  for (let i = 0; i <= n; i++) {
+    const lon = Number(lonDeg) + (-half + (2 * half * i) / n);
+    pts.push(helioXY(cx, cy, auPx, lon, rAU));
+  }
+  return pts;
+}
+
+function waveFillRgb(vKms) {
+  const v = Number(vKms) || 400;
+  if (v < 500) return [110, 196, 204];
+  if (v < 800) return [186, 168, 104];
+  if (v < 1200) return [176, 122, 78];
+  return [132, 84, 64];
+}
+
+function paintWedge2d(ctx, cx, cy, pts, vKms, selected) {
+  if (pts.length < 2) return;
+  const rgb = waveFillRgb(vKms);
+  const rMax = Math.hypot(pts[(pts.length / 2) | 0].x - cx, pts[(pts.length / 2) | 0].y - cy);
+  const g = ctx.createRadialGradient(cx, cy, Math.max(4, rMax * 0.06), cx, cy, Math.max(12, rMax));
+  const a = selected ? 0.22 : 0.13;
+  g.addColorStop(0, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a * 0.08})`);
+  g.addColorStop(0.62, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a})`);
+  g.addColorStop(1, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a * 1.25})`);
+  fillDome(ctx, cx, cy, pts, g);
+  ctx.save();
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.lineWidth = selected ? 1.35 : 1;
+  strokeDome(ctx, pts, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${selected ? 0.5 : 0.32})`);
+  ctx.restore();
+}
+
+function labelWedgeSpeed(ctx, pts, vKms) {
+  if (!pts || pts.length < 4) return;
+  const mid = pts[(pts.length / 2) | 0];
+  const rgb = waveFillRgb(vKms);
+  ctx.save();
+  ctx.font = "11px 'SF Pro Text', 'Segoe UI', sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "bottom";
+  ctx.fillStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.78)`;
+  ctx.fillText(`${Math.round(vKms)} km/s`, mid.x, mid.y - 6);
+  ctx.restore();
+}
+
+// Sun is drawn larger than Earth (not to scale; Earth is ~1/109 of the Sun).
+const SUN_CORE_PX = 22;
+const SUN_GLOW_PX = 60;
+
+function paintSun(ctx, x, y, core, glowR) {
+  const glow = ctx.createRadialGradient(x, y, core * 0.6, x, y, glowR);
+  glow.addColorStop(0, "rgba(255, 196, 92, 0.9)");
+  glow.addColorStop(0.35, "rgba(255, 170, 60, 0.25)");
+  glow.addColorStop(1, "rgba(255, 160, 50, 0)");
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(x, y, glowR, 0, Math.PI * 2);
+  ctx.fill();
+  const disc = ctx.createRadialGradient(x - core * 0.3, y - core * 0.3, 0, x, y, core);
+  disc.addColorStop(0, "#fff4d6");
+  disc.addColorStop(0.6, "#ffd27a");
+  disc.addColorStop(1, "#f5a63d");
+  ctx.fillStyle = disc;
+  ctx.beginPath();
+  ctx.arc(x, y, core, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "rgba(150, 162, 184, 0.72)";
+  ctx.font = "10px 'SF Pro Text', 'Segoe UI', sans-serif";
+  ctx.fillText("SUN", x + core + 6, y + 4);
+}
+
+function drawSun2d(ctx, cx, cy) {
+  paintSun(ctx, cx, cy, SUN_CORE_PX, SUN_GLOW_PX);
+}
+
+function drawAuGuides(ctx, cx, cy, auPx) {
+  ctx.save();
+  ctx.setLineDash([1.5, 5]);
+  ctx.strokeStyle = "rgba(150, 168, 196, 0.2)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(cx, cy - 1.65 * auPx);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  [0.5, 1.0, 1.5].forEach((r) => {
+    const px = r * auPx;
+    ctx.strokeStyle = "rgba(88, 108, 148, 0.26)";
+    ctx.lineWidth = r === 1 ? 1.05 : 0.75;
+    ctx.beginPath();
+    ctx.arc(cx, cy, px, 0, Math.PI * 2);
+    ctx.stroke();
+    const ang = -0.38;
+    ctx.fillStyle = "rgba(128, 142, 168, 0.58)";
+    ctx.font = "10px 'SF Pro Text', 'Segoe UI', sans-serif";
+    ctx.fillText(`${r.toFixed(1)} AU`, cx + Math.cos(ang) * px + 8, cy - Math.sin(ang) * px + 4);
+  });
+  ctx.restore();
+}
+
+const HELIO_BODIES = [
+  { id: "mercury", name: "Mercury", a: 0.387, period: 87.97, color: "#c9b89a", r: 2.2, phase: 48 },
+  { id: "venus", name: "Venus", a: 0.723, period: 224.7, color: "#e7c36a", r: 3.2, phase: 198 },
+  { id: "earth", name: "Earth", a: 1.000, period: 365.25, color: "#4da3ff", r: 4.0, phase: 0, earth: true },
+  { id: "mars", name: "Mars", a: 1.524, period: 686.98, color: "#e07a5f", r: 3.0, phase: 86 },
+  { id: "ceres", name: "Ceres", a: 2.77, period: 1680, color: "#9aa3b5", r: 1.6, phase: 140, minor: true },
+  { id: "jupiter", name: "Jupiter", a: 5.20, period: 4332.6, color: "#d4a574", r: 6.2, phase: 312 },
+  { id: "saturn", name: "Saturn", a: 9.58, period: 10759, color: "#e6d5a8", r: 5.2, phase: 228, ring: true },
+];
+
+const STAR_FIELD = (() => {
+  const out = [];
+  let s = 20260918;
+  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  const tints = ["#dce6ff", "#fff6e8", "#c8d4ff", "#ffffff", "#ffe8c8"];
+  for (let i = 0; i < 220; i++) {
+    const z = rnd() * 2 - 1;
+    const t = rnd() * Math.PI * 2;
+    const rxy = Math.sqrt(Math.max(0, 1 - z * z));
+    out.push({
+      x: rxy * Math.cos(t),
+      y: rxy * Math.sin(t),
+      z,
+      u: rnd(),
+      v: rnd(),
+      r: 0.5 + rnd() * 1.35,
+      a: 0.22 + rnd() * 0.78,
+      phase: rnd() * Math.PI * 2,
+      twinkle: rnd() > 0.62,
+      color: tints[(rnd() * tints.length) | 0],
+      flare: rnd() > 0.93,
+    });
+  }
+  return out;
+})();
+
+function starAlpha(star, tMs) {
+  if (!star.twinkle) return star.a;
+  return Math.max(0.12, star.a * (0.55 + 0.45 * Math.sin(tMs / 420 + star.phase)));
+}
+
+function paintStarDot(ctx, x, y, star, tMs) {
+  const a = starAlpha(star, tMs);
+  ctx.fillStyle = star.color;
+  ctx.globalAlpha = a;
+  ctx.beginPath();
+  ctx.arc(x, y, star.r, 0, Math.PI * 2);
+  ctx.fill();
+  if (star.flare) {
+    ctx.strokeStyle = star.color;
+    ctx.globalAlpha = a * 0.55;
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(x - star.r * 4.2, y);
+    ctx.lineTo(x + star.r * 4.2, y);
+    ctx.moveTo(x, y - star.r * 4.2);
+    ctx.lineTo(x, y + star.r * 4.2);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawStarfield2d(ctx, w, h, tMs) {
+  STAR_FIELD.forEach((star, i) => {
+    if (i % 2) return;
+    ctx.fillStyle = star.color;
+    ctx.globalAlpha = starAlpha(star, tMs) * 0.32;
+    ctx.beginPath();
+    ctx.arc(star.u * w, star.v * h, Math.min(1.05, star.r * 0.62), 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+}
+
+function drawStarfield3d(ctx, eye, w, h, tMs) {
+  const R = 42;
+  STAR_FIELD.forEach((star) => {
+    const p = project3({ x: star.x * R, y: star.y * R, z: star.z * R }, eye, w, h);
+    if (!p) return;
+    paintStarDot(ctx, p.x, p.y, star, tMs);
+  });
+}
+
+function vizOrbitAU(a) {
+  return Math.max(0, Number(a) || 0);
+}
+
+function vizR(rAU) {
+  return vizOrbitAU(Math.max(0.02, Number(rAU) || 0.02));
+}
+
+function earthHelioLonDeg(tMs) {
+  const earth = HELIO_BODIES.find((b) => b.earth);
+  return earth.phase + 360 * (tMs / 86400000 / earth.period);
+}
+
+function bodyState(body, tMs) {
+  const helio = body.phase + 360 * (tMs / 86400000 / body.period);
+  const stony = helio - earthHelioLonDeg(tMs);
+  const rad = deg(stony);
+  const r = vizOrbitAU(body.a);
+  return {
+    lon: stony,
+    x: r * Math.cos(rad),
+    y: r * Math.sin(rad),
+    z: 0,
+    r,
+  };
+}
+
+const EARTH_GLOBE_PX = 360;
+
+function earthScreenRadius(scale) {
+  return Math.min(SUN_CORE_PX * 0.7, Math.max(10, (Number(scale) || 200) * 0.06));
+}
+
+function earthSprite() {
+  const sub = subsolarPoint(new Date());
+  return projectedGlobe(sub.lat, sub.lon, EARTH_GLOBE_PX);
+}
+
+function paintEarth(ctx, x, y, r, hit) {
+  const t = performance.now() / 180;
+  if (hit) {
+    const pulse = 0.5 + 0.5 * Math.sin(t);
+    ctx.fillStyle = `rgba(255, 210, 120, ${0.16 + 0.2 * pulse})`;
+    ctx.beginPath();
+    ctx.arc(x, y, r * (1.18 + 0.12 * pulse), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const sprite = earthTex.data ? earthSprite() : null;
+  if (sprite) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.drawImage(sprite, x - r, y - r, r * 2, r * 2);
+    ctx.restore();
+  } else {
+    const g = ctx.createRadialGradient(x - r * 0.25, y - r * 0.3, r * 0.1, x, y, r);
+    g.addColorStop(0, "#8fd0ff");
+    g.addColorStop(1, "#1a4f86");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.strokeStyle = hit ? "rgba(255,179,71,0.95)" : "rgba(186, 214, 232, 0.9)";
+  ctx.lineWidth = Math.max(1.6, r * 0.035);
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.stroke();
+}
+
+function axisFromGcs(lon, lat) {
+  const cl = Math.cos(deg(lat));
+  return {
+    x: cl * Math.cos(deg(lon)),
+    y: cl * Math.sin(deg(lon)),
+    z: Math.sin(deg(lat)),
+  };
+}
+
+function camPos() {
+  if (cam3.vantage === "earth") {
+    const d = vlen(cam3.eye) || 1;
+    return vscale(vnorm({ x: 1.12, y: 0.03, z: 0.1 }), Math.max(1.35, Math.min(d, 2.6)));
+  }
+  return cam3.eye;
+}
+
+function project3(p, eye, w, h) {
+  const fx = 2.15;
+  const fw = vnorm(vscale(eye, -1));
+  let wr = vcross(fw, cam3.up);
+  if (vlen(wr) < 1e-6) wr = vcross(fw, { x: 0, y: 1, z: 0 });
+  wr = vnorm(wr);
+  const up = vcross(wr, fw);
+  const dlt = vsub(p, eye);
+  const cx = vdot(dlt, wr);
+  const cy = vdot(dlt, up);
+  const cz = vdot(dlt, fw);
+  if (cz < 0.12) return null;
+  return { x: w * 0.5 + (cx / cz) * fx * h * 0.5, y: h * 0.5 - (cy / cz) * fx * h * 0.5, z: cz };
+}
+
+function drawRing(ctx, eye, w, h, r, col, tilt) {
+  ctx.beginPath();
+  let first = true;
+  for (let i = 0; i <= 72; i++) {
+    const t = i / 72 * Math.PI * 2;
+    const p = project3({ x: r * Math.cos(t), y: r * Math.sin(t), z: (tilt || 0) * Math.sin(t) * 0.02 }, eye, w, h);
+    if (!p) continue;
+    if (first) { ctx.moveTo(p.x, p.y); first = false; } else ctx.lineTo(p.x, p.y);
+  }
+  ctx.strokeStyle = col;
+  ctx.stroke();
+}
+
+function events3d() {
+  return eventsForWave();
+}
+
+function drawCmeCap3d(ctx, eye, w, h, item, rAU, vKms, selected, anim) {
+  if (!(rAU > 0.03) || rAU > 2.6) return;
+  const rViz = vizLenFromAU(rAU);
+  const past = Math.max(0, rAU - 1);
+  const fade = Math.min(1, (2.6 - rAU) / 0.5) / (1 + 2.6 * past * past);
+  const ax = axisFromGcs(item.gcs_lon, item.gcs_lat);
+  const { e1, e2 } = axisBasis(ax);
+  const ha = Math.max(6, Number(item.gcs_half_angle) || 32) * Math.PI / 180;
+  const col = speedHsl(vKms);
+  const seed = hash32(item.rel || item.filename);
+  const p1 = (seed % 628) / 100;
+  const p2 = ((seed >> 4) % 628) / 100;
+  const shimmer = 0.75 + 0.25 * Math.sin(anim * 5 + seed);
+  const wob = (k) => 1 + 0.009 * Math.sin(k * 3 + p1 + anim * 0.12)
+    + 0.005 * Math.sin(k * 7 + p2 - anim * 0.2);
+  const N = 40;
+  const RINGS = selected ? 7 : fade > 0.45 ? 5 : 3;
+  const LIMIT = Math.max(w, h) * 6;
+  const cx = w * 0.5, cy = h * 0.5;
+
+  // Self-similar bubble tangent to the GCS cone: its centre travels out along the axis and its radius
+  // grows with distance, so the CME leaves the Sun and widens instead of inflating from the Sun.
+  // Ratio capped so even very wide (halo) events visibly detach from the Sun as they travel
+  const sinHa = Math.min(Math.sin(Math.min(ha, 1.2)), 0.55);
+  const dist = rViz / (1 + sinHa);
+  const rad = dist * sinHa;
+  const centre = vscale(ax, dist);
+  const A_MAX = Math.PI * 0.97;
+  const onBubble = (r, a, k) => {
+    const q = capPoint(ax, e1, e2, r, a, k);
+    return { x: centre.x + q.x, y: centre.y + q.y, z: centre.z + q.z };
+  };
+
+  const ringAt = (a) => {
+    const out = [];
+    for (let i = 0; i <= N; i++) {
+      const k = (i / N) * Math.PI * 2;
+      const p = project3(onBubble(rad * wob(k), a, k), eye, w, h);
+      if (!p || p.z < 0.12) return null;
+      if (Math.abs(p.x - cx) > LIMIT || Math.abs(p.y - cy) > LIMIT) return null;
+      out.push(p);
+    }
+    return out;
+  };
+
+  const poly = (pts) => {
+    ctx.beginPath();
+    pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+  };
+
+  ctx.save();
+  const rings = [];
+  for (let i = 1; i <= RINGS; i++) rings.push(ringAt(A_MAX * (i / RINGS) ** 0.78));
+  const base = 0.2 * fade;
+  for (let i = 0; i < rings.length; i++) {
+    const outer = rings[i];
+    if (!outer) continue;
+    const a = base * (0.22 + 0.78 * ((i + 1) / RINGS) ** 1.8);
+    ctx.fillStyle = `hsla(${col.h},${col.s}%,${col.l + (i === rings.length - 1 ? 10 : 0)}%,${a})`;
+    ctx.beginPath();
+    outer.forEach((p, j) => (j ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    const inner = i > 0 ? rings[i - 1] : null;
+    if (inner) for (let j = inner.length - 1; j >= 0; j--) ctx.lineTo(inner[j].x, inner[j].y);
+    ctx.fill();
+  }
+
+  ctx.globalCompositeOperation = "lighter";
+  const cP = project3(centre, eye, w, h);
+  if (cP) {
+    let sr = 0;
+    rings.forEach((rg) => rg && rg.forEach((p) => { sr = Math.max(sr, Math.hypot(p.x - cP.x, p.y - cP.y)); }));
+    if (sr > 1) {
+      ctx.strokeStyle = `hsla(${col.h},${col.s}%,${col.l + 16}%,${0.3 * fade})`;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(cP.x, cP.y, sr, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = `hsla(${col.h},${col.s}%,${col.l + 26}%,${(selected ? 0.85 : 0.7) * shimmer * fade})`;
+      ctx.lineWidth = selected ? 1.6 : 1.1;
+      ctx.stroke();
+    }
+  }
+  const front = ringAt(0.75);
+  if (front) {
+    ctx.strokeStyle = `hsla(${col.h},${col.s}%,${col.l + 26}%,${(selected ? 1 : 0.92) * shimmer * fade})`;
+    ctx.lineWidth = selected ? 2.2 : 1.35;
+    poly(front);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = `hsla(${col.h},${col.s}%,76%,${(selected ? 0.55 : 0.16) * fade})`;
+  ctx.lineWidth = selected ? 1.1 : 0.75;
+  const ribN = selected ? 4 : 2;
+  for (let rib = 0; rib < ribN; rib++) {
+    const k = rib * Math.PI / ribN;
+    ctx.beginPath();
+    let started = false;
+    for (let j = 0; j <= 32; j++) {
+      const a = A_MAX * (j / 16 - 1);
+      const q = project3(onBubble(rad, Math.abs(a), a < 0 ? k + Math.PI : k), eye, w, h);
+      if (!q || q.z < 0.12 || Math.abs(q.x - cx) > LIMIT || Math.abs(q.y - cy) > LIMIT) {
+        started = false;
+        continue;
+      }
+      started ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y);
+      started = true;
+    }
+    ctx.stroke();
+  }
+
+  const ps = particlesForWave(item.rel || item.filename || "demo");
+  ctx.fillStyle = `hsla(${col.h},${col.s}%,${col.l + 8}%,1)`;
+  for (const p of ps) {
+    const drift = (anim * p.sp * 0.02) % 0.15;
+    const nf = Math.min(1, p.f * 0.85 + drift);
+    const q = project3(onBubble(rad * nf, p.s * A_MAX, p.k), eye, w, h);
+    if (!q) continue;
+    const sz = p.sz * (0.7 + 0.6 * nf);
+    ctx.globalAlpha = (0.08 + 0.26 * Math.sin(anim * 2 + p.ph) ** 2) * fade * (0.35 + 0.65 * nf);
+    ctx.fillRect(q.x - sz, q.y - sz, sz * 2, sz * 2);
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+
+  const nose = vscale(ax, rViz);
+  const noseP = project3(nose, eye, w, h);
+  const sunP = project3({ x: 0, y: 0, z: 0 }, eye, w, h);
+  if (selected && noseP && sunP) {
+    ctx.save();
+    ctx.setLineDash([4, 5]);
+    ctx.strokeStyle = `hsla(${col.h},${col.s}%,70%,.5)`;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(sunP.x, sunP.y);
+    ctx.lineTo(noseP.x, noseP.y);
+    ctx.stroke();
+    ctx.setLineDash([2, 4]);
+    ctx.strokeStyle = "rgba(161,203,228,.5)";
+    const foot = project3({ x: nose.x, y: nose.y, z: 0 }, eye, w, h);
+    if (foot) {
+      ctx.beginPath();
+      ctx.moveTo(sunP.x, sunP.y);
+      ctx.lineTo(foot.x, foot.y);
+      ctx.lineTo(noseP.x, noseP.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(foot.x, foot.y, 3, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.fillStyle = `hsl(${col.h},${col.s}%,85%)`;
+    ctx.beginPath();
+    ctx.arc(noseP.x, noseP.y, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function draw3d() {
+  const c = $("view3d");
+  if (!c || state.view !== "3d") return;
+  const ctx = c.getContext("2d");
+  const w = c.width = c.clientWidth || 800;
+  const h = c.height = c.clientHeight || 520;
+  ctx.fillStyle = "#070b12";
+  ctx.fillRect(0, 0, w, h);
+  const eye = camPos();
+  const nowMs = Date.now();
+  drawStarfield3d(ctx, eye, w, h, nowMs);
+  HELIO_BODIES.forEach((b) => {
+    if (b.a > 2.2) return;
+    drawRing(ctx, eye, w, h, vizOrbitAU(b.a), "rgba(88,108,148,0.28)");
+  });
+  const sun = project3({ x: 0, y: 0, z: 0 }, eye, w, h);
+  const sunCore = sun ? Math.max(12, Math.min(34, SUN_CORE_PX / Math.max(0.55, sun.z))) : SUN_CORE_PX;
+  if (sun) paintSun(ctx, sun.x, sun.y, sunCore, sunCore * 2.7);
+  const simSec = currentSimSec();
+  const snaps = waveSnapshots(simSec);
+  syncWaveHud(snaps, simSec);
+  const hit = earthIsHit(simSec);
+  HELIO_BODIES.forEach((b) => {
+    const s = bodyState(b, nowMs);
+    const p = project3({ x: s.x, y: s.y, z: s.z }, eye, w, h);
+    if (!p) return;
+    if (b.a > 2.2) return;
+    if (b.earth) {
+      const earthR = Math.max(8, Math.min(sunCore * 0.7, 15 / Math.max(0.55, p.z)));
+      paintEarth(ctx, p.x, p.y, earthR, hit);
+      ctx.fillStyle = hit ? "#ffb347" : "rgba(220, 230, 242, 0.92)";
+      ctx.font = "12px 'SF Pro Text', 'Segoe UI', sans-serif";
+      ctx.fillText(hit ? "EARTH IMPACT" : "EARTH", p.x + earthR + 8, p.y + 4);
+      return;
+    }
+    ctx.fillStyle = b.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, Math.max(1.7, b.r * 0.45), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(150, 162, 184, 0.72)";
+    ctx.font = "10px 'SF Pro Text', 'Segoe UI', sans-serif";
+    ctx.fillText(b.name.toUpperCase(), p.x + 6, p.y - 4);
+  });
+  drawEarth(state.item);
+  pulseEarthHit(hit);
+  const anim = nowMs / 1000;
+  state.picks3d = [];
+  snaps.forEach((s) => {
+    drawCmeCap3d(ctx, eye, w, h, s.item, s.rAU, s.vKms, s.selected, anim);
+    const ax = axisFromGcs(s.lon, s.lat);
+    const nose = project3(vscale(ax, vizR(s.rAU)), eye, w, h);
+    if (nose) state.picks3d.push({ x: nose.x, y: nose.y, item: s.item, vKms: s.vKms });
+  });
+  ctx.fillStyle = "rgba(122, 134, 168, 0.55)";
+  ctx.font = "10px 'SF Pro Text', 'Segoe UI', sans-serif";
+  ctx.fillText("Drag orbit · Shift+drag roll · scroll zoom · Reset camera", 12, h - 14);
+}
+
+function start3d() {
+  if (loop3) return;
+  const tick = () => {
+    if (state.view !== "3d") { loop3 = 0; return; }
+    draw3d();
+    loop3 = requestAnimationFrame(tick);
+  };
+  loop3 = requestAnimationFrame(tick);
+}
+
+function applyView() {
+  const stage = $("stage");
+  document.querySelectorAll("#stage-tools .vw").forEach((b) => b.classList.toggle("on", b.dataset.view === state.view));
+  stage.classList.toggle("view3d", state.view === "3d");
+  if (state.view === "3d") {
+    stopHelioAnim();
+    start3d();
+    return;
+  }
+  startHelioAnim();
+}
+
+function renderQueue() {
+  const list = $("cme-list");
+  const catalogRows = latestPerEvent(state.catalog);
+  const catalogRels = new Set(catalogRows.map((c) => c.rel));
+  const pendingRows = state.queue
+    .filter((q) => !catalogRels.has(q.rel))
+    .slice(0, 8)
+    .map((q) => ({ rel: q.rel, filename: q.name, timestamp_str: q.mtime, folder: q.folder }));
+  const rows = catalogRows.concat(pendingRows);
+  const sig = rows.map((row) => [row.rel || row.filename, row.timestamp_str, row.gcs_lon, row.gcs_earth_directed ? 1 : 0].join(":")).join("|")
+    + "#" + (state.item ? eventKey(state.item) : "");
+  $("cme-count").textContent = `(${catalogRows.length})`;
+  if (sig === state.listSig && list.childElementCount) return;
+  state.listSig = sig;
+  list.innerHTML = "";
+  if (!rows.length) {
+    list.innerHTML = '<div class="muted small-text">No frames in data/daily_incoming, data/test, or data/realtime.</div>';
+    return;
+  }
+  rows.forEach((row) => {
+    const b = document.createElement("button");
+    b.className = "cme-row" + (state.item && (state.item.rel === row.rel || state.item.filename === row.filename) ? " sel" : "");
+    const cls = row.gcs_lon != null ? speedClass(row) : "—";
+    const verdict = row.gcs_earth_directed ? "EARTH-DIRECTED" : (row.gcs_lon != null ? "WATCH" : "INCOMING");
+    b.innerHTML = `<div><span class="badge ${cls}">${cls}</span> ${row.timestamp_str || row.filename}</div>
+      <div class="meta">${verdict}</div>`;
+    b.onclick = () => {
+      if (row.gcs_lon != null) renderSelected(row);
+    };
+    list.appendChild(b);
+  });
+}
+
+function renderForecast(f) {
+  if (!f) return;
+  const outLv = outlookLevel(f.outlook);
+  $("forecast-tag").textContent = f.outlook || "daily";
+  setTone($("forecast-tag"), outLv);
+  $("forecast-body").innerHTML = [
+    kv("Outlook", f.outlook, outLv),
+    kv("Earth watch", f.earth_watch ? "Yes" : "No", f.earth_watch ? 1 : 0),
+    kv("Events in watch", f.events, f.events >= 8 ? 2 : (f.events >= 3 ? 1 : 0)),
+    kv("Updated", f.updated_at),
+    kv("Next cycle", f.next_cycle_at),
+  ].join("");
+}
+
+function flareBand(cls) {
+  const ch = String(cls || "?").trim().charAt(0).toUpperCase();
+  return "XMCBA".includes(ch) ? ch : "C";
+}
+
+function fmtFlareTime(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso).replace("T", " ").slice(0, 16);
+  return d.toISOString().replace("T", " ").slice(0, 16) + " UT";
+}
+
+function renderFlares(items) {
+  const box = $("flare-list");
+  if (!box) return;
+  if (!items || !items.length) {
+    box.innerHTML = '<div class="muted small-text">No GOES flares in the last 7 days.</div>';
+    return;
+  }
+  box.innerHTML = items.slice(0, 40).map((f) => {
+    const band = flareBand(f.cls);
+    const region = f.region ? `AR ${f.region}` : "unnumbered";
+    return `<div class="flare-row"><div><span class="badge ${band}">${f.cls}</span> ${fmtFlareTime(f.peak)}</div>
+      <div class="meta">${region}</div></div>`;
+  }).join("");
+}
+
+// Stylized (non-linear-to-scale) radial compression: matches the old
+// near-Sun ht=rsun/5 behavior closely for typical GCS heights (a few
+// Rsun), but stays strictly monotonic out to 1 AU+ instead of hard-
+// clamping. A hard clamp made far-propagated fronts (dt animation, or
+// points beyond ~11.5 Rsun) collapse multiple arc points onto the same
+// screen radius, turning the dome into a self-intersecting bowtie.
+function screenRadiusAU(rAU, auPx) {
+  const rsun = rAU * RSUN_PER_AU;
+  const ht = 0.4 + 1.9 * (1 - Math.exp(-rsun / 8));
+  return auPx * (0.55 + ht);
+}
+
+// Maps an ElEvo front (nose pointed at lonDeg) into the map's existing
+// screen convention: a = (90 - lon) so lon=0 points "up" from the Sun.
+function domeScreenPoints(cx, cy, auPx, lonDeg, heightRsun, halfAngleDeg, aspectRatio) {
+  const Rkm = Math.max(0.05, Number(heightRsun) || 4) * R_SUN_KM;
+  const lamDeg = Math.max(5, Math.min(89, Number(halfAngleDeg) || 30));
+  const f = Math.max(0.70, Math.min(0.95, 0.70 + 0.30 * (Number(aspectRatio) || 0.4)));
+  const local = elevoFrontLocalAU(Rkm, lamDeg, f, 96);
+  return local.map((p) => {
+    const rAU = Math.hypot(p.x, p.y);
+    const deltaDeg = Math.atan2(p.y, p.x) * 180 / Math.PI;
+    const a = deg(90 - (lonDeg + deltaDeg));
+    const r = screenRadiusAU(rAU, auPx);
+    return { x: cx + Math.cos(a) * r, y: cy - Math.sin(a) * r };
+  });
+}
+
+function strokeDome(ctx, pts, style) {
+  if (pts.length < 2) return;
+  ctx.strokeStyle = style;
+  ctx.beginPath();
+  pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+  ctx.stroke();
+}
+
+function fillDome(ctx, cx, cy, pts, style) {
+  if (pts.length < 2) return;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  pts.forEach((p) => ctx.lineTo(p.x, p.y));
+  ctx.closePath();
+  ctx.fillStyle = style;
+  ctx.fill();
+}
+
+function speedTierColor(vKms, alpha) {
+  const rgb = vKms < 400 ? "255,153,153" : vKms < 800 ? "255,51,51" : "153,0,0";
+  return `rgba(${rgb},${alpha})`;
+}
+
+// simDtSec: seconds since the last known GCS point of the SELECTED event.
+// When set and a propagation fit exists, overlays the DBM+ElEvo shock
+// front expanding outward, plus fading trailing echoes for a sense of
+// motion (see startHelioAnim/stopHelioAnim for the animation loop).
+function drawHelio(simDtSec) {
+  const c = $("helio-canvas");
+  const ctx = c.getContext("2d");
+  const w = c.width = c.clientWidth || 800;
+  const h = c.height = c.clientHeight || 520;
+  ctx.fillStyle = "#070b12";
+  ctx.fillRect(0, 0, w, h);
+  const cx = w * 0.5, cy = h * 0.5, au = Math.min(w, h) * 0.30;
+  const nowMs = Date.now();
+  drawStarfield2d(ctx, w, h, nowMs);
+  HELIO_BODIES.forEach((b) => {
+    if (b.a > 1.7) return;
+    ctx.strokeStyle = "rgba(70, 86, 118, 0.16)";
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.arc(cx, cy, vizOrbitAU(b.a) * au, 0, Math.PI * 2);
+    ctx.stroke();
+  });
+  drawAuGuides(ctx, cx, cy, au);
+
+  const simT = simDtSec == null ? currentSimSec() : simDtSec;
+  const snaps = waveSnapshots(simT);
+  syncWaveHud(snaps, simT);
+  state.helioLayout = { cx, cy, au, w, h };
+  state.picks2d = [];
+  snaps.forEach((s) => {
+    const pts = wedgeScreenPoints(cx, cy, au, s.lon, s.lat, s.ha, s.rAU);
+    paintWedge2d(ctx, cx, cy, pts, s.vKms, s.selected);
+    labelWedgeSpeed(ctx, pts, s.vKms);
+    const nose = helioXY(cx, cy, au, s.lon, s.rAU);
+    state.picks2d.push({ x: nose.x, y: nose.y, item: s.item, pts, cx, cy, vKms: s.vKms });
+  });
+
+  drawSun2d(ctx, cx, cy);
+  const hit = earthIsHit(simDtSec == null ? currentSimSec() : simDtSec);
+  ctx.font = "10px 'SF Pro Text', 'Segoe UI', sans-serif";
+  HELIO_BODIES.forEach((b) => {
+    if (b.a > 1.7) return;
+    const s = bodyState(b, nowMs);
+    const x = cx + s.x * au;
+    const y = cy - s.y * au;
+    if (b.earth) {
+      const earthR = earthScreenRadius(au);
+      paintEarth(ctx, x, y, earthR, hit);
+      ctx.fillStyle = hit ? "#ffb347" : "rgba(220, 230, 242, 0.92)";
+      ctx.font = "12px 'SF Pro Text', 'Segoe UI', sans-serif";
+      ctx.fillText(hit ? "EARTH IMPACT" : "EARTH", x + earthR + 8, y + 4);
+      return;
+    }
+    ctx.fillStyle = b.color;
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(1.8, b.r * 0.55), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(150, 162, 184, 0.72)";
+    ctx.fillText(b.name.toUpperCase(), x + 6, y - 4);
+  });
+  drawEarth(state.item);
+  pulseEarthHit(hit);
+}
+
+let helioAnimHandle = 0;
+let helioAnimFit = null;
+let helioAnimStartMs = 0;
+
+function stopHelioAnim() {
+  if (helioAnimHandle) cancelAnimationFrame(helioAnimHandle);
+  helioAnimHandle = 0;
+  helioAnimFit = null;
+}
+
+function startHelioAnim() {
+  stopHelioAnim();
+  if (state.view !== "map") { drawHelio(); return; }
+  helioAnimFit = true;
+  const tick = () => {
+    if (state.view !== "map") { helioAnimHandle = 0; return; }
+    drawHelio(currentSimSec());
+    helioAnimHandle = requestAnimationFrame(tick);
+  };
+  helioAnimHandle = requestAnimationFrame(tick);
+}
+
+function drawTimeline() {
+  const c = $("timeline");
+  const ctx = c.getContext("2d");
+  const w = c.width = c.clientWidth || 600;
+  const h = c.height = 28;
+  ctx.fillStyle = "#0a0d16";
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = "#ffb347";
+  ctx.fillRect(w * 0.82, 0, 2, h);
+  state.catalog.forEach((_, i) => {
+    ctx.fillStyle = "#4da3ff";
+    ctx.fillRect(8 + i * 18, 10, 3, 8);
+  });
+}
+
+function hoursToEarth(item) {
+  const fit = propagationFit(item);
+  if (!fit) return null;
+  for (let h = 0; h <= 120; h += 0.25) {
+    if (dbmApexKm(h * 3600, fit.r0Km, fit.v0Kms) >= AU_KM * 0.98) return h;
+  }
+  return null;
+}
+
+function earthBriefingTime(item) {
+  const eta = item && parseUtc(item.arrival_utc);
+  if (eta) return eta;
+  if (item && item.gcs_lon != null) {
+    const h = hoursToEarth(item);
+    const t0 = parseUtc(item.timestamp_str);
+    if (h != null && t0) return new Date(t0.getTime() + h * 3600000);
+  }
+  return new Date();
+}
+
+function subsolarPoint(date) {
+  const start = Date.UTC(date.getUTCFullYear(), 0, 0);
+  const doy = (date.getTime() - start) / 86400000;
+  const lat = 23.44 * Math.sin((2 * Math.PI * (doy - 81)) / 365.25);
+  const utcH = date.getUTCHours() + date.getUTCMinutes() / 60 + date.getUTCSeconds() / 3600;
+  let lon = 15 * (12 - utcH);
+  lon = ((lon + 540) % 360) - 180;
+  return { lat, lon };
+}
+
+function fmtHemLat(lat) {
+  return `${Math.abs(lat).toFixed(1)}°${lat >= 0 ? "N" : "S"}`;
+}
+
+function fmtHemLon(lon) {
+  return `${Math.abs(lon).toFixed(1)}°${lon >= 0 ? "E" : "W"}`;
+}
+
+function facingRegion(lat, lon) {
+  if (lon >= 95 && lon < 155) return "East Asia & Australia";
+  if (lon >= 65 && lon < 95) return "South Asia & the Indian Ocean";
+  if (lon >= 25 && lon < 65) return "the Middle East & East Africa";
+  if (lon >= -15 && lon < 25) return "Africa & the Atlantic";
+  if (lon >= -55 && lon < -15) return "South America & the Atlantic";
+  if (lon >= -100 && lon < -55) return "the Americas";
+  if (lon >= -145 && lon < -100) return "the eastern Pacific";
+  return "the western Pacific";
+}
+
+const earthTex = { data: null, w: 0, h: 0 };
+const globeCache = { key: "", canvas: null };
+
+(function loadEarthTex() {
+  const im = new Image();
+  im.onload = () => {
+    const tmp = document.createElement("canvas");
+    tmp.width = im.width;
+    tmp.height = im.height;
+    const x = tmp.getContext("2d");
+    x.drawImage(im, 0, 0);
+    earthTex.data = x.getImageData(0, 0, im.width, im.height).data;
+    earthTex.w = im.width;
+    earthTex.h = im.height;
+    globeCache.key = "";
+    drawEarth(state.item);
+    if (state.view === "3d") draw3d();
+    else drawHelio();
+  };
+  im.src = "/earth_day.jpg";
+})();
+
+function orthoProject(latD, lonD, lat0D, lon0D, cx, cy, R) {
+  const lat = deg(latD), lon = deg(lonD), lat0 = deg(lat0D), lon0 = deg(lon0D);
+  const dlon = lon - lon0;
+  const x = Math.cos(lat) * Math.sin(dlon);
+  const y = Math.cos(lat0) * Math.sin(lat) - Math.sin(lat0) * Math.cos(lat) * Math.cos(dlon);
+  const z = Math.sin(lat0) * Math.sin(lat) + Math.cos(lat0) * Math.cos(lat) * Math.cos(dlon);
+  if (z < 0) return null;
+  return { x: cx + x * R, y: cy - y * R };
+}
+
+function globeRadius(size) {
+  return size * 0.49;
+}
+
+function sampleEarthTex(tex, tW, tH, u, v) {
+  const x0 = Math.floor(u);
+  const y0 = Math.max(0, Math.min(tH - 1, Math.floor(v)));
+  const tx = u - Math.floor(u);
+  const ty = Math.max(0, Math.min(1, v - y0));
+  const y1 = Math.min(tH - 1, y0 + 1);
+  const xa = ((x0 % tW) + tW) % tW;
+  const xb = (xa + 1) % tW;
+  const i00 = (y0 * tW + xa) * 4;
+  const i10 = (y0 * tW + xb) * 4;
+  const i01 = (y1 * tW + xa) * 4;
+  const i11 = (y1 * tW + xb) * 4;
+  const rgb = [0, 0, 0];
+  for (let c = 0; c < 3; c++) {
+    const top = tex[i00 + c] * (1 - tx) + tex[i10 + c] * tx;
+    const bot = tex[i01 + c] * (1 - tx) + tex[i11 + c] * tx;
+    rgb[c] = top * (1 - ty) + bot * ty;
+  }
+  return rgb;
+}
+
+function projectedGlobe(lat0D, lon0D, size) {
+  const key = `${(lat0D * 4).toFixed(0)}:${(lon0D * 4).toFixed(0)}:${size}:${earthTex.w}`;
+  if (globeCache.key === key) return globeCache.canvas;
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  const x = c.getContext("2d");
+  const R = globeRadius(size), cx = size / 2, cy = size / 2;
+  if (!earthTex.data) {
+    x.fillStyle = "#0c2a4a";
+    x.beginPath(); x.arc(cx, cy, R, 0, Math.PI * 2); x.fill();
+    globeCache.key = key;
+    globeCache.canvas = c;
+    return c;
+  }
+  const out = x.createImageData(size, size);
+  const tex = earthTex.data, tW = earthTex.w, tH = earthTex.h;
+  const lat0 = deg(lat0D), lon0 = deg(lon0D);
+  const sinLat0 = Math.sin(lat0), cosLat0 = Math.cos(lat0);
+  for (let py = 0; py < size; py++) {
+    const yy = -(py - cy) / R;
+    for (let px = 0; px < size; px++) {
+      const xx = (px - cx) / R;
+      const rho2 = xx * xx + yy * yy;
+      if (rho2 > 1) continue;
+      const rho = Math.sqrt(rho2);
+      const cosc = Math.sqrt(Math.max(0, 1 - rho2));
+      let lat, lon;
+      if (rho < 1e-6) { lat = lat0; lon = lon0; }
+      else {
+        lat = Math.asin(Math.max(-1, Math.min(1, cosc * sinLat0 + yy * cosLat0)));
+        lon = lon0 + Math.atan2(xx, cosc * cosLat0 - yy * sinLat0);
+      }
+      let lonD = lon * 180 / Math.PI;
+      lonD = ((lonD + 540) % 360) - 180;
+      const latD = lat * 180 / Math.PI;
+      const uf = ((lonD + 180) / 360) * tW - 0.5;
+      const vf = ((90 - latD) / 180) * tH - 0.5;
+      const rgb = sampleEarthTex(tex, tW, tH, uf, vf);
+      const di = (py * size + px) * 4;
+      const shade = 0.9 + 0.1 * cosc;
+      out.data[di] = rgb[0] * shade;
+      out.data[di + 1] = rgb[1] * shade;
+      out.data[di + 2] = rgb[2] * shade;
+      out.data[di + 3] = 255;
+    }
+  }
+  x.putImageData(out, 0, 0);
+  globeCache.key = key;
+  globeCache.canvas = c;
+  return c;
+}
+
+function strokeAurora(ctx, lat0, lon0, cx, cy, R, poleLat, poleLon, colat, color) {
+  ctx.beginPath();
+  let started = false;
+  for (let i = 0; i <= 48; i++) {
+    const az = (i / 48) * Math.PI * 2;
+    const lat = poleLat + colat * Math.cos(az) * (poleLat > 0 ? -1 : 1);
+    const lon = poleLon + (colat / Math.max(0.25, Math.cos(deg(poleLat)))) * Math.sin(az);
+    const p = orthoProject(lat, lon, lat0, lon0, cx, cy, R);
+    if (!p) { started = false; continue; }
+    started ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y);
+    started = true;
+  }
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.25;
+  ctx.stroke();
+}
+
+function sizeEarthCanvas(c) {
+  const css = Math.max(180, Math.round(c.clientWidth || 260));
+  const dpr = window.devicePixelRatio || 1;
+  const px = Math.round(css * dpr);
+  if (c.width !== px || c.height !== px) {
+    c.width = px;
+    c.height = px;
+  }
+  return px;
+}
+
+function drawEarth(item) {
+  const c = $("earth-canvas");
+  if (!c) return;
+  const px = sizeEarthCanvas(c);
+  const ctx = c.getContext("2d");
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = "#07090f";
+  ctx.fillRect(0, 0, px, px);
+  const when = earthBriefingTime(item);
+  const sub = subsolarPoint(when);
+  const sw = state.space || {};
+  const kp = Number(sw.kp?.value);
+  const kpUse = Number.isFinite(kp) ? kp : 3;
+  const wind = sw.wind?.speed != null ? Math.round(sw.wind.speed) : null;
+  const bz = sw.wind?.bz != null ? Number(sw.wind.bz) : null;
+  const hit = earthIsHit();
+  const arrival = !!(item && item.gcs_earth_directed);
+  const cx = px / 2, cy = px / 2, R = globeRadius(px);
+  const sprite = projectedGlobe(sub.lat, sub.lon, px);
+  ctx.drawImage(sprite, 0, 0);
+
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip();
+  const colat = 16 + kpUse * 2.1;
+  strokeAurora(ctx, sub.lat, sub.lon, cx, cy, R, 80.8, -72.8, colat, "rgba(120, 220, 255, 0.5)");
+  strokeAurora(ctx, sub.lat, sub.lon, cx, cy, R, -74.0, 126.0, colat, "rgba(120, 220, 255, 0.35)");
+  ctx.restore();
+
+  ctx.strokeStyle = hit ? "rgba(255,179,71,0.9)" : "rgba(90, 190, 230, 0.7)";
+  ctx.lineWidth = Math.max(1.4, px / 180);
+  ctx.beginPath(); ctx.arc(cx, cy, R + ctx.lineWidth, 0, Math.PI * 2); ctx.stroke();
+  const n = orthoProject(90, 0, sub.lat, sub.lon, cx, cy, R);
+  ctx.fillStyle = "#dce6f5";
+  ctx.font = `${Math.max(11, px / 28)}px monospace`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("N", n ? n.x : cx, n ? n.y - R * 0.08 : cy - R - px * 0.04);
+  ctx.strokeStyle = "#ffb347";
+  ctx.lineWidth = Math.max(1.1, px / 220);
+  const tick = R * 0.07;
+  ctx.beginPath(); ctx.moveTo(cx - tick, cy); ctx.lineTo(cx + tick, cy); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx, cy - tick); ctx.lineTo(cx, cy + tick); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, tick * 0.35, 0, Math.PI * 2); ctx.stroke();
+
+  const region = facingRegion(sub.lat, sub.lon);
+  const whenLabel = arrival ? "this CME arrives" : "the Sun is overhead now";
+  $("earth-tag").textContent = arrival ? "at CME arrival" : "live now";
+  setTone($("earth-tag"), arrival ? 1 : 0);
+  const bzTxt = bz == null ? "—" : `${bz >= 0 ? "+" : ""}${bz.toFixed(1)} nT`;
+  const gate = bz == null ? "—" : (bz >= 0 ? "northward, shielded" : "southward, open");
+  const windTxt = wind == null ? "—" : `${wind} km/s`;
+  $("earth-cap").innerHTML =
+    `<b>${region}</b> faces the Sun when ${whenLabel}<br>` +
+    `sub-solar point ${fmtHemLat(sub.lat)}, ${fmtHemLon(sub.lon)} · aurora oval drawn for <span class="${toneClass(kpLevel(kpUse))}">Kp ${kpUse.toFixed(1)}</span><br>` +
+    `solar wind <span class="${toneClass(windLevel(wind))}">${windTxt}</span> · Bz <span class="${toneClass(bzLevel(bz))}">${bzTxt}</span> · <span class="${toneClass(bzLevel(bz))}">${gate}</span>` +
+    (item && item.arrival_utc ? `<br>predicted arrival <b>${item.arrival_utc} UT</b> · window ${item.arrival_earliest_utc} to ${item.arrival_latest_utc} UT · drag-based model, MAE about 12 h` +
+      (item.arrival_elevo_utc ? `<br>with the ElEvo front at ${item.elevo_delta_deg}&deg; from the apex: ${item.arrival_elevo_utc} UT (not validated)` : "") : "");
+}
+
+async function api(path, opt) {
+  const res = await fetch(path, opt);
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+async function refreshLocal() {
+  const statusP = api("/api/status");
+  const queueP = api("/api/queue");
+  const cat = await api("/api/catalog");
+  state.catalog = (cat.items || []).map(normalizeCatalogItem);
+  if (state.item) {
+    const key = eventKey(state.item);
+    const fresh = state.catalog.find((c) => eventKey(c) === key);
+    if (fresh) state.item = fresh;
+  }
+  renderQueue();
+  const [s, q] = await Promise.all([statusP, queueP]);
+  const collector = s.collector || {};
+  if (s.viewer_only && (collector.source_available === false || collector.last_error)) {
+    setStatus("source unavailable", "warn");
+  } else if (s.viewer_only && collector.data_stale) {
+    setStatus("delayed data", "warn");
+  } else {
+    setStatus(s.busy ? "updating" : "live", s.busy ? "warn" : "ok");
+  }
+  state.queue = q.items;
+  renderQueue();
+  try {
+    const fc = await api("/api/forecast");
+    renderForecast(fc);
+  } catch (_) {}
+  try {
+    const fl = await api("/api/flares");
+    renderFlares(fl.items);
+  } catch (_) {
+    try {
+      const raw = await fetch("https://services.swpc.noaa.gov/json/goes/primary/xray-flares-7-day.json").then((r) => r.json());
+      renderFlares((raw || []).map((row) => ({
+        cls: row.max_class || row.begin_class || "?",
+        peak: row.max_time || row.begin_time,
+        region: row.active_region || row.num_region || "",
+      })).sort((a, b) => String(b.peak).localeCompare(String(a.peak))));
+    } catch (__) {
+      const box = $("flare-list");
+      if (box) box.innerHTML = '<div class="muted small-text">GOES X-ray feed unavailable.</div>';
+    }
+  }
+  startHelioAnim();
+}
+$("btn-play").onclick = () => {
+  waveClock.playing = true;
+  waveClock.t0 = performance.now();
+  $("btn-play").classList.add("on");
+  $("btn-now").classList.remove("on");
+  $("clock-tag").textContent = "PLAY";
+  setTone($("clock-tag"), 1);
+  if (state.view === "map") startHelioAnim();
+  if (state.view === "3d") start3d();
+};
+$("btn-now").onclick = () => {
+  waveClock.playing = true;
+  waveClock.t0 = performance.now();
+  $("btn-now").classList.add("on");
+  $("btn-play").classList.remove("on");
+  $("clock-tag").textContent = "LIVE";
+  setTone($("clock-tag"), 0);
+};
+$("toggle-left").onclick = () => $("app").classList.toggle("left-collapsed");
+$("toggle-right").onclick = () => $("app").classList.toggle("right-collapsed");
+$("btn-layers").onclick = () => $("layers-menu").classList.toggle("hidden");
+document.querySelectorAll("#stage-tools .vw").forEach((b) => {
+  b.onclick = () => { state.view = b.dataset.view; applyView(); };
+});
+$("vantage-sel").onchange = (ev) => { cam3.vantage = ev.target.value; draw3d(); };
+$("btn-reset-cam").onclick = () => { resetCamera(); draw3d(); };
+
+function pickWaveAt(list, x, y, maxD) {
+  const best = findWaveAt(list, x, y, maxD);
+  if (best) renderSelected(best.item);
+}
+
+$("helio-canvas").addEventListener("click", (e) => {
+  const { sx, sy } = canvasLocal(e.target, e);
+  pickWaveAt(state.picks2d, sx, sy, 36);
+});
+$("helio-canvas").addEventListener("mousemove", (e) => {
+  const { sx, sy } = canvasLocal(e.target, e);
+  const hit = findWaveAt(state.picks2d, sx, sy, 28);
+  e.target.classList.toggle("hot", !!hit);
+  if (hit) showCmeTip(hit, e.clientX, e.clientY);
+  else hideCmeTip();
+});
+$("helio-canvas").addEventListener("mouseleave", hideCmeTip);
+
+(function bind3d() {
+  const c = $("view3d");
+  let drag = false, lx = 0, ly = 0, moved = 0;
+  c.addEventListener("pointerdown", (e) => {
+    drag = true; moved = 0; lx = e.clientX; ly = e.clientY; c.classList.add("drag"); c.setPointerCapture(e.pointerId);
+  });
+  c.addEventListener("pointerleave", hideCmeTip);
+  c.addEventListener("pointerup", (e) => {
+    drag = false; c.classList.remove("drag");
+    if (moved > 6) return;
+    const r = c.getBoundingClientRect();
+    const sx = (e.clientX - r.left) * ((c.width || r.width) / r.width);
+    const sy = (e.clientY - r.top) * ((c.height || r.height) / r.height);
+    pickWaveAt(state.picks3d, sx, sy, 40);
+  });
+  c.addEventListener("pointermove", (e) => {
+    if (!drag) {
+      const { sx, sy } = canvasLocal(c, e);
+      const hit = findWaveAt(state.picks3d, sx, sy, 40);
+      c.classList.toggle("hot", !!hit);
+      if (hit) showCmeTip(hit, e.clientX, e.clientY);
+      else hideCmeTip();
+      return;
+    }
+    const dx = e.clientX - lx;
+    const dy = e.clientY - ly;
+    moved += Math.abs(dx) + Math.abs(dy);
+    lx = e.clientX;
+    ly = e.clientY;
+    const fwd = vnorm(vscale(cam3.eye, -1));
+    let right = vcross(fwd, cam3.up);
+    if (vlen(right) < 1e-6) right = { x: 1, y: 0, z: 0 };
+    right = vnorm(right);
+    if (e.shiftKey || e.buttons === 2) {
+      cam3.up = vnorm(vrot(cam3.up, fwd, dx * 0.01));
+      return;
+    }
+    cam3.eye = vrot(cam3.eye, cam3.up, -dx * 0.01);
+    cam3.eye = vrot(cam3.eye, right, -dy * 0.01);
+    cam3.up = vnorm(vrot(cam3.up, right, -dy * 0.01));
+  });
+  c.addEventListener("contextmenu", (e) => e.preventDefault());
+  c.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const L = vlen(cam3.eye);
+    const next = Math.max(1.2, Math.min(12, L * (e.deltaY > 0 ? 1.08 : 0.92)));
+    cam3.eye = vscale(vnorm(cam3.eye), next);
+  }, { passive: false });
+})();
+window.addEventListener("resize", () => { drawHelio(); drawTimeline(); if (state.view === "3d") draw3d(); });
+
+(async function boot() {
+  const local = refreshLocal().catch((err) => {
+    setStatus("error", "danger");
+    $("cme-list").innerHTML = `<div class="muted">${err.message}. Start python gistda_web_server.py</div>`;
+  });
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4000);
+    const sw = await fetch("https://www.cmetracker.ai/api/current", { signal: ctrl.signal }).then((r) => r.json());
+    clearTimeout(timer);
+    applySpace(sw);
+  } catch (_) {
+    $("l1-body").textContent = "L1 feed unavailable. Local watch still updates.";
+  }
+  await local;
+  setInterval(() => { refreshLocal().catch(() => {}); }, 30000);
+  drawHelio();
+  drawTimeline();
+  drawEarth(null);
+})();
+</script>
+</body>
+</html>

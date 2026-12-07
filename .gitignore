@@ -1,0 +1,36 @@
+__pycache__/
+.venv/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+.tmp/
+.claude/
+scratch/
+*.log
+.DS_Store
+._*
+Thumbs.db
+.env
+.env.*
+
+# generated runs
+output_results/
+last_run.json
+daily_retrain_audit.json
+
+# local datasets and regenerable caches
+data/*
+!data/README.dataset.txt
+!data/README.roboflow.txt
+
+# model weights and archives (large binaries; GitHub rejects files over 100 MB)
+*.pth
+*.pt
+*.ckpt
+*.onnx
+checkpoints/
+/CME_*.zip
+CME_runtime_upload*.zip
+notebooks/CME arrival 2569.ipynb
